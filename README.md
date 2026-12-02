@@ -1,65 +1,80 @@
-# Esmeh — ניטור כלבה מרחוק 🐾
+# Esmeh — Remote Pet Monitor PWA
 
-אפליקציית PWA (ניתנת להתקנה על מסך הבית באנדרואיד 10/11, סמסונג ואייפון) לניטור מרחוק של הכלבה בבית:
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![WebRTC](https://img.shields.io/badge/WebRTC-P2P%20Streaming-333333?style=flat-square&logo=webrtc&logoColor=white)](https://webrtc.org/)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%2B%20Durable%20Objects-F38020?style=flat-square&logo=cloudflare&logoColor=white)](https://developers.cloudflare.com/durable-objects/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=flat-square)](./LICENSE)
 
-- **מצלמה + שמע בלייב**: הטאבלט הישן (Android 10/11) משדר וידאו ושמע ב-WebRTC ישיר.
-- **דיבור בלייב (Talk-Back) ללא השהייה**: דיבור מהמיקרופון של האייפון או הסמסונג ישירות לרמקול הטאבלט (בלחיצה ממושכת או בדיבור רציף), כולל הגברת רמקול לטאבלטים ישנים והשתקת התראות אוטומטית בזמן שאתה מדבר.
-- **התראות מצוקה חכמות**: זיהוי ספקטרלי אדפטיבי של נביחות חוזרות, יללות/בכי, יבבות ממושכות ורעש חריג — כולל צילום תמונה מרגע ההתראה ואפשרות להתראות פוש ברקע לנייד דרך `ntfy.sh` גם כשהטלפון נעול!
-- **חיבור בקליק עם QR**: סורקים קוד QR מהטאבלט עם האייפון/סמסונג — החיבור נשמר אוטומטית.
-- **שליטה מרחוק מהטלפון**: החלפת מצלמה קדמית/אחורית, שינוי איכות וידאו, מצב מסך כהה (OLED), רגישות התראות, צילום תמונה, ומצב סוללת הטאבלט.
-
----
-
-## פריסה ב-Cloudflare (במינימום מאמץ!)
-
-הריפו תומך **בשתי דרכי פריסה** ב-Cloudflare — בחר את מה שנוח לך:
-
-### אפשרות 1: Cloudflare Pages (אפס הגדרות — עובד מיד!)
-1. ב-Cloudflare Dashboard היכנס ל-**Workers & Pages** → **Create** → **Pages** → **Connect to Git**.
-2. בחר את הריפו **`avivashke/Esmeh`**.
-3. הגדר:
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-4. לחץ **Save and Deploy** — זהו! האפליקציה תעלה מיד בכתובת `https://esmeh.pages.dev` עם סיגנאלינג מוצפן מקצה-לקצה (AES-256-GCM) אוטומטי ללא צורך בשום הגדרה נוספת.
-
-### אפשרות 2: Cloudflare Workers עם Static Assets + Durable Objects (מומלץ לשרת סיגנאלינג פרטי + שמירת היסטוריית התראות)
-1. ב-Cloudflare Dashboard היכנס ל-**Workers & Pages** → **Create** → **Workers** → **Import a repository**.
-2. בחר **`avivashke/Esmeh`**.
-   - **Build command**: `npm run build`
-   - **Deploy command**: `npx wrangler deploy`
-3. Cloudflare יקרא אוטומטית את `wrangler.toml`, יפרוס את האפליקציה ואת ה-Durable Object (`RoomDO`) על התוכנית החינמית!
-
-### אופציונלי — חיבור סלולרי יציב במיוחד (TURN)
-רשתות סלולריות מסוימות (CGNAT) חוסמות חיבור ישיר בין רשת ביתית לסלולר. אם תיתקל בחיבור שנתקע בסלולר:
-- הוסף ב-Cloudflare Pages/Workers משתני סביבה (Secrets) של **Cloudflare Realtime TURN** (חינם עד 1,000GB בחודש):
-  - `CF_TURN_KEY_ID`
-  - `CF_TURN_API_TOKEN`
-- או של **Metered.ca**:
-  - `METERED_APP_NAME`
-  - `METERED_API_KEY`
-- לחלופין, אפשר להזין שרת TURN ידנית מתוך תפריט ההגדרות באפליקציה.
+An installable **Progressive Web App (PWA)** that turns a spare Android tablet into a live WebRTC pet camera and smart audio monitor, paired with mobile viewer phones (iOS / Android) featuring low-latency two-way talk-back and adaptive distress detection.
 
 ---
 
-## התקנה ושימוש ב-2 צעדים
+## Key Features
 
-1. **בטאבלט בבית (Android 10/11):**
-   - פתח את הכתובת ב-**Google Chrome**.
-   - לחץ על **"התקן אפליקציה בלחיצה"** (או `⋮` ← "הוסף למסך הבית").
-   - חבר למטען, ודא שעוצמת המדיה בטאבלט גבוהה, בחר **"טאבלט בבית"** ולחץ **"הפעל מצלמת ניטור עכשיו"**.
-   - אפשר להפעיל **"מסך כהה"** כדי למנוע צריבת מסך ולהשאיר את הטאבלט ער 24/7.
-2. **באייפון ובסמסונג:**
-   - סרוק את קוד ה-**QR** שמופיע על הטאבלט (או שלח לעצמך את הקישור בוואטסאפ).
-   - הטלפון ייכנס ישירות לשידור וישמור את החיבור אוטומטית.
-   - התקן למסך הבית: באייפון (Safari ← כפתור השיתוף ← "הוסף למסך הבית"), בסמסונג (Chrome ← "התקן אפליקציה").
+- **Live Peer-to-Peer Video & Audio (WebRTC):** Streams video and audio directly from a home tablet (Android 10/11+) to mobile viewers with optional Cloudflare Realtime TURN / Metered TURN relay support for strict cellular CGNAT networks.
+- **Low-Latency Two-Way Talk-Back:** Push-to-talk or continuous voice streaming from phone microphone to tablet speaker, including software gain boost for older tablet speakers and automatic alert suppression while talking.
+- **Adaptive Spectral Distress Detection:** Real-time audio analysis detects repeated barking, whining/crying, sustained vocalizations, and unusual noise spikes — capturing a snapshot at the moment of detection and dispatching background mobile push notifications via `ntfy.sh`.
+- **One-Scan QR Pairing & End-to-End Encrypted Signaling:** Scan a QR code on the tablet to pair phones automatically; signaling payloads are protected with `AES-256-GCM` encryption and coordinated through a stateful **Cloudflare Durable Object (`RoomDO`)**.
+- **Remote Camera & Device Controls:** Switch front/rear cameras, adjust stream quality and alert sensitivity, capture snapshots, monitor tablet battery level, and toggle OLED dark screen mode to prevent burn-in during 24/7 operation.
 
 ---
 
-## פיתוח ובדיקות מקומיות
+## Architecture & Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Frontend PWA | React 18, TypeScript, Vite 6, `vite-plugin-pwa`, React Router, `lucide-react`, `qrcode` |
+| Media & Audio | WebRTC PeerConnection, Web Audio API spectral analyzer |
+| Edge Backend | Cloudflare Workers + Static Assets + SQLite-backed Durable Objects (`RoomDO`) |
+| Push Notifications | `ntfy.sh` background push alerts |
+| Testing | Vitest + TypeScript strict checks (`lint` & `lint:worker`) |
+
+---
+
+## Local Development
 
 ```bash
 npm install
-npm test
+npm test                         # Run Vitest test suite
+npm run lint && npm run lint:worker
+npm run dev                      # Start Vite dev server
+```
+
+To test the full Cloudflare Worker + Durable Objects signaling stack locally:
+
+```bash
 npm run build
 npx wrangler dev --port 8787
 ```
+
+---
+
+## Deployment (Cloudflare Workers + Durable Objects)
+
+The repository includes `wrangler.toml` preconfigured with Workers Static Assets and the `RoomDO` SQLite-backed Durable Object:
+
+```bash
+npm run build
+npx wrangler deploy
+```
+
+### Optional TURN Secrets (for Cellular CGNAT Reliability)
+
+Configure either **Cloudflare Realtime TURN** or **Metered.ca** as Worker secrets:
+
+```bash
+# Option A: Cloudflare Realtime TURN
+npx wrangler secret put CF_TURN_KEY_ID
+npx wrangler secret put CF_TURN_API_TOKEN
+
+# Option B: Metered.ca
+npx wrangler secret put METERED_APP_NAME
+npx wrangler secret put METERED_API_KEY
+```
+
+---
+
+## License
+
+This project is licensed under the [MIT License](./LICENSE).
