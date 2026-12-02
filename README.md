@@ -1,66 +1,65 @@
 # Esmeh — ניטור כלבה מרחוק 🐾
 
-ListItemText PWA for monitoring a dog remotely using an old Android tablet (10/11) as the camera/microphone/speaker unit, and phones (iPhone/Samsung) as viewers with talk-back.
+אפליקציית PWA (ניתנת להתקנה על מסך הבית באנדרואיד 10/11, סמסונג ואייפון) לניטור מרחוק של הכלבה בבית:
 
-## Architecture
+- **מצלמה + שמע בלייב**: הטאבלט הישן (Android 10/11) משדר וידאו ושמע ב-WebRTC ישיר.
+- **דיבור בלייב (Talk-Back) ללא השהייה**: דיבור מהמיקרופון של האייפון או הסמסונג ישירות לרמקול הטאבלט (בלחיצה ממושכת או בדיבור רציף), כולל הגברת רמקול לטאבלטים ישנים והשתקת התראות אוטומטית בזמן שאתה מדבר.
+- **התראות מצוקה חכמות**: זיהוי ספקטרלי אדפטיבי של נביחות חוזרות, יללות/בכי, יבבות ממושכות ורעש חריג — כולל צילום תמונה מרגע ההתראה ואפשרות להתראות פוש ברקע לנייד דרך `ntfy.sh` גם כשהטלפון נעול!
+- **חיבור בקליק עם QR**: סורקים קוד QR מהטאבלט עם האייפון/סמסונג — החיבור נשמר אוטומטית.
+- **שליטה מרחוק מהטלפון**: החלפת מצלמה קדמית/אחורית, שינוי איכות וידאו, מצב מסך כהה (OLED), רגישות התראות, צילום תמונה, ומצב סוללת הטאבלט.
 
-- **Frontend**: Vite + React + TypeScript PWA (installable on tablet & phones).
-- **Signaling**: Cloudflare Worker with a Durable Object room (WebRTC offer/answer/ICE relay). The same Worker serves the built static assets.
-- **Media**: peer-to-peer WebRTC (no media server). STUN via Google; add TURN if needed.
-- **Smart alerts**: client-side audio analysis (Web Audio API) detects loud/bark/whine patterns and notifies connected viewers + browser notifications.
+---
 
-## Roles
+## פריסה ב-Cloudflare (במינימום מאמץ!)
 
-- **טאבלט (Device)**: `/device?room=HOME` — captures camera+mic, streams to viewers, plays incoming phone audio on speakers, runs distress detection.
-- **טלפון (Viewer)**: `/viewer?room=HOME` — watches the live feed, hears audio, push-to-talk sends phone mic to tablet speakers.
+הריפו תומך **בשתי דרכי פריסה** ב-Cloudflare — בחר את מה שנוח לך:
 
-## Local development
+### אפשרות 1: Cloudflare Pages (אפס הגדרות — עובד מיד!)
+1. ב-Cloudflare Dashboard היכנס ל-**Workers & Pages** → **Create** → **Pages** → **Connect to Git**.
+2. בחר את הריפו **`avivashke/Esmeh`**.
+3. הגדר:
+   - **Build command**: `npm run build`
+   - **Build output directory**: `dist`
+4. לחץ **Save and Deploy** — זהו! האפליקציה תעלה מיד בכתובת `https://esmeh.pages.dev` עם סיגנאלינג מוצפן מקצה-לקצה (AES-256-GCM) אוטומטי ללא צורך בשום הגדרה נוספת.
+
+### אפשרות 2: Cloudflare Workers עם Static Assets + Durable Objects (מומלץ לשרת סיגנאלינג פרטי + שמירת היסטוריית התראות)
+1. ב-Cloudflare Dashboard היכנס ל-**Workers & Pages** → **Create** → **Workers** → **Import a repository**.
+2. בחר **`avivashke/Esmeh`**.
+   - **Build command**: `npm run build`
+   - **Deploy command**: `npx wrangler deploy`
+3. Cloudflare יקרא אוטומטית את `wrangler.toml`, יפרוס את האפליקציה ואת ה-Durable Object (`RoomDO`) על התוכנית החינמית!
+
+### אופציונלי — חיבור סלולרי יציב במיוחד (TURN)
+רשתות סלולריות מסוימות (CGNAT) חוסמות חיבור ישיר בין רשת ביתית לסלולר. אם תיתקל בחיבור שנתקע בסלולר:
+- הוסף ב-Cloudflare Pages/Workers משתני סביבה (Secrets) של **Cloudflare Realtime TURN** (חינם עד 1,000GB בחודש):
+  - `CF_TURN_KEY_ID`
+  - `CF_TURN_API_TOKEN`
+- או של **Metered.ca**:
+  - `METERED_APP_NAME`
+  - `METERED_API_KEY`
+- לחלופין, אפשר להזין שרת TURN ידנית מתוך תפריט ההגדרות באפליקציה.
+
+---
+
+## התקנה ושימוש ב-2 צעדים
+
+1. **בטאבלט בבית (Android 10/11):**
+   - פתח את הכתובת ב-**Google Chrome**.
+   - לחץ על **"התקן אפליקציה בלחיצה"** (או `⋮` ← "הוסף למסך הבית").
+   - חבר למטען, ודא שעוצמת המדיה בטאבלט גבוהה, בחר **"טאבלט בבית"** ולחץ **"הפעל מצלמת ניטור עכשיו"**.
+   - אפשר להפעיל **"מסך כהה"** כדי למנוע צריבת מסך ולהשאיר את הטאבלט ער 24/7.
+2. **באייפון ובסמסונג:**
+   - סרוק את קוד ה-**QR** שמופיע על הטאבלט (או שלח לעצמך את הקישור בוואטסאפ).
+   - הטלפון ייכנס ישירות לשידור וישמור את החיבור אוטומטית.
+   - התקן למסך הבית: באייפון (Safari ← כפתור השיתוף ← "הוסף למסך הבית"), בסמסונג (Chrome ← "התקן אפליקציה").
+
+---
+
+## פיתוח ובדיקות מקומיות
 
 ```bash
 npm install
+npm test
 npm run build
-npx wrangler dev --port 8787   # serves dist + signaling DO
-# open http://127.0.0.1:8787
+npx wrangler dev --port 8787
 ```
-
-For hot-reload frontend dev, run `npm run dev` (Vite) in parallel; Vite proxies `/room` to wrangler.
-
-## Deploy to Cloudflare (Pages/Workers)
-
-This project deploys as a single Cloudflare Worker with static assets + Durable Object (equivalent to Pages + Functions, but self-contained):
-
-```bash
-npm run build
-npx wrangler deploy
-```
-
-Then open the returned `*.workers.dev` URL on the tablet and phones.
-
-### Using Cloudflare Pages instead
-
-If you prefer a Pages project connected to the GitHub repo `avivashke/Esmeh`:
-
-1. In Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git → select `avivashke/Esmeh`.
-2. Build command: `npm run build`
-3. Build output directory: `dist`
-4. Add a Durable Object binding named `ROOMS` pointing to the `RoomDO` class (deploy the Worker once first via `wrangler deploy`, or create the DO namespace in the dashboard and bind it).
-5. Redeploy.
-
-## Android tablet (10/11) tips
-
-- Use Chrome (not the default WebView browser) for WebRTC/getUserMedia support.
-- Open the site over HTTPS (or localhost) — getUserMedia requires a secure context.
-- Grant camera + microphone permissions when prompted; keep the screen on (disable sleep) while monitoring.
-- Install as PWA (Add to Home Screen) for fullscreen/kiosk-like use.
-- For talk-back audio to play, tap the screen once to satisfy autoplay policy.
-
-## Environment variables
-
-- `VITE_SIGNALING_URL` (optional): override signaling base URL. Defaults to same origin (`/room/...`).
-
-## Notes
-
-- WebRTC needs STUN/TURN for NAT traversal across different networks. The default STUN servers are Google's. For reliable cross-network (e.g., cellular), add a TURN server (Cloudflare TURN or Metered) to `ICE_SERVERS` in `src/lib/webrtc.ts`.
-- Distress detection is heuristic (volume + frequency). Tune thresholds in `src/lib/audioAnalysis.ts`.
-- Push notifications only fire while the tab is open (no backend push). Keep the viewer tab open, or use the in-app alert list.
-EOF
