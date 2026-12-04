@@ -30,7 +30,9 @@ import {
 } from '../lib/signaling'
 import {
   generateNtfyTopic,
+  isValidSnapshotDataUri,
   loadSettings,
+  readRoomParamsFromLocation,
   saveSettings,
   SensitivityLevel,
   VideoQuality
@@ -89,9 +91,18 @@ export default function Device() {
   const [params] = useSearchParams()
   const nav = useNavigate()
   const saved = loadSettings()
+  const locParams = readRoomParamsFromLocation(params)
 
-  const room = (params.get('room') || saved.room || 'home').trim()
-  const pin = (params.get('pin') ?? saved.pin ?? '').trim()
+  const room = (locParams.room || saved.room).trim()
+  const pin = (locParams.pin ?? saved.pin ?? '').trim()
+
+  useEffect(() => {
+    if (window.location.search || window.location.hash) {
+      window.history.replaceState(null, '', '/device')
+    }
+  }, [])
+
+  const [lawfulConsent, setLawfulConsent] = useState(Boolean(saved.lawfulMonitoringConsent))
 
   const [started, setStarted] = useState(false)
   const [status, setStatus] = useState('מוכן להפעלה — לחץ להפעלת מצלמה ורמקול')
@@ -620,60 +631,75 @@ export default function Device() {
   }
 
   return (
-    <div className="page device-page">
+    <main id="main-content" tabIndex={-1} className="page device-page">
       {/* Hidden container for unlocked talk-back audio elements */}
       <div ref={talkAudioContainerRef} style={{ display: 'none' }} />
 
       {/* OLED / Night Dim Overlay */}
       {started && dimmed && (
-        <div className="dim-overlay" onClick={() => setDimmed(false)}>
+        <div
+          className="dim-overlay"
+          role="button"
+          tabIndex={0}
+          aria-label="מסך כהה פעיל — לחץ להארת המסך"
+          onClick={() => setDimmed(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+              e.preventDefault()
+              setDimmed(false)
+            }
+          }}
+        >
           <div className="dim-content">
             <div className="dim-clock">{clock}</div>
-            <div className="dim-status">
+            <div className="dim-status" role="status" aria-live="polite">
               <span className="pulse-dot" />
               <span>Esmeh מנטר ברקע • {viewers} צופים מחוברים</span>
             </div>
             {talkingPeer && (
               <div className="dim-talking">
-                <Volume2 size={22} />
+                <Volume2 size={22} aria-hidden="true" />
                 <span>הבעלים מדבר עכשיו…</span>
               </div>
             )}
-            <p className="dim-hint">גע בכל מקום במסך כדי להאיר</p>
+            <p className="dim-hint">גע בכל מקום במסך או לחץ Enter להארה</p>
           </div>
         </div>
       )}
 
       <header className="topbar">
         <div className="topbar-right">
-          <button className="icon-btn ghost" onClick={() => nav('/?setup=1')} title="מסך ראשי">
-            <HomeIcon size={18} />
+          <button type="button" className="icon-btn ghost" onClick={() => nav('/?setup=1')} aria-label="חזרה למסך ראשי" title="מסך ראשי">
+            <HomeIcon size={18} aria-hidden="true" />
           </button>
           <div>
-            <h2>מצב טאבלט</h2>
+            <h1>מצב טאבלט</h1>
             <span className="subline">חדר: {room}</span>
           </div>
         </div>
         <div className="topbar-left">
           {battery.level !== undefined && (
             <span className="pill">
-              {battery.charging && <BatteryCharging size={14} />}
+              {battery.charging && <BatteryCharging size={14} aria-hidden="true" />}
               <span>{battery.level}%</span>
             </span>
           )}
-          <span className={`pill ${viewers > 0 ? 'pill-ok' : ''}`}>
-            <Eye size={14} />
+          <span className={`pill ${viewers > 0 ? 'pill-ok' : ''}`} aria-label={`${viewers} צופים מחוברים`}>
+            <Eye size={14} aria-hidden="true" />
             <span>{viewers}</span>
           </span>
-          <button className="icon-btn" onClick={() => setShowQr(true)} title="חבר טלפון ב-QR">
-            <QrCode size={18} />
+          <button type="button" className="icon-btn" onClick={() => setShowQr(true)} aria-label="חבר טלפון ב-QR" title="חבר טלפון ב-QR">
+            <QrCode size={18} aria-hidden="true" />
           </button>
           <button
+            type="button"
             className={`icon-btn ${showSettings ? 'active' : ''}`}
             onClick={() => setShowSettings((s) => !s)}
+            aria-label="פתח הגדרות טאבלט"
+            aria-expanded={showSettings}
             title="הגדרות"
           >
-            <Settings size={18} />
+            <Settings size={18} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -681,22 +707,47 @@ export default function Device() {
       {!started ? (
         <div className="card start-gate">
           <div className="start-icon">
-            <Camera size={38} />
+            <Camera size={38} aria-hidden="true" />
           </div>
-          <h3>הפעלת עמדת הניטור בטאבלט</h3>
+          <h2>הפעלת עמדת הניטור בטאבלט</h2>
           <p className="muted">
             לחיצה אחת תפעיל את המצלמה, המיקרופון, הרמקול לדיבור מרחוק, ותמנע מהמסך להיכבות.
           </p>
 
+          <label className="checkbox-row consent-gate-box" style={{ textAlign: 'right' }}>
+            <input
+              type="checkbox"
+              checked={lawfulConsent}
+              onChange={(e) => {
+                setLawfulConsent(e.target.checked)
+                saveSettings({ lawfulMonitoringConsent: e.target.checked })
+                if (e.target.checked) setErrorMsg(null)
+              }}
+            />
+            <span>
+              <strong>הצהרה לפי חוק האזנת סתר וחוק הגנת הפרטיות:</strong> הניטור מתבצע בביתי הפרטי לניטור חיית המחמד בלבד ובידיעת כל בני הבית.
+            </span>
+          </label>
+
           {errorMsg && (
-            <div className="error-box">
-              <AlertTriangle size={16} />
+            <div role="alert" className="error-box">
+              <AlertTriangle size={16} aria-hidden="true" />
               <span>{errorMsg}</span>
             </div>
           )}
 
-          <button className="btn btn-accent btn-lg full" onClick={startMonitoring}>
-            <Play size={20} />
+          <button
+            type="button"
+            className="btn btn-accent btn-lg full"
+            onClick={() => {
+              if (!lawfulConsent) {
+                setErrorMsg('יש לאשר תחילה את הצהרת הניטור החוקי לפני הפעלת מצלמה ומיקרופון.')
+                return
+              }
+              void startMonitoring()
+            }}
+          >
+            <Play size={20} aria-hidden="true" />
             <span>הפעל מצלמת ניטור עכשיו</span>
           </button>
 
@@ -733,7 +784,15 @@ export default function Device() {
               </div>
             )}
 
-            <div className="audio-meter-wrap" title="עוצמת קול בחדר">
+            <div
+              className="audio-meter-wrap"
+              title="עוצמת קול בחדר"
+              role="meter"
+              aria-label="עוצמת קול בחדר"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(Math.min(100, audioLevel))}
+            >
               <Mic size={13} />
               <div className="audio-meter-track">
                 <div
@@ -791,6 +850,8 @@ export default function Device() {
               ).map(([val, label]) => (
                 <button
                   key={val}
+                  type="button"
+                  aria-pressed={sensitivity === val}
                   className={sensitivity === val ? 'active' : ''}
                   onClick={() => updateSensitivity(val)}
                 >
@@ -801,8 +862,9 @@ export default function Device() {
           </div>
 
           <div className="field">
-            <label>הגברת רמקול טאבלט לדיבור מרחוק: {Math.round(speakerBoost * 100)}%</label>
+            <label htmlFor="speaker-boost-range">הגברת רמקול טאבלט לדיבור מרחוק: {Math.round(speakerBoost * 100)}%</label>
             <input
+              id="speaker-boost-range"
               type="range"
               min="1"
               max="2.5"
@@ -813,15 +875,16 @@ export default function Device() {
           </div>
 
           <div className="field">
-            <label>
-              <Bell size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />
+            <label htmlFor="ntfy-topic-input">
+              <Bell size={14} aria-hidden="true" style={{ verticalAlign: 'middle', marginLeft: 4 }} />
               התראות פוש לנייד גם כשהמסך כבוי (ntfy.sh חינמי)
             </label>
             <div className="input-row">
               <input
+                id="ntfy-topic-input"
                 value={ntfyTopic}
                 onChange={(e) => updateNtfy(e.target.value)}
-                placeholder="לדוגמה: esmeh-dog-9821"
+                placeholder="לדוגמה: esmeh-dog-9821abcdef"
                 spellCheck={false}
               />
               <button
@@ -877,18 +940,18 @@ export default function Device() {
                     {a.level ? ` • עוצמה ${a.level}%` : ''}
                   </span>
                 </div>
-                {a.snapshot && <img src={a.snapshot} alt="תמונה מרגע ההתראה" className="alert-thumb" />}
+                {isValidSnapshotDataUri(a.snapshot) && <img src={a.snapshot} alt="תמונה מרגע ההתראה" className="alert-thumb" />}
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      <p className="status-footer">{status}</p>
+      <p className="status-footer" role="status" aria-live="polite">{status}</p>
 
       {showQr && (
         <QrModal room={room} pin={pin} ntfyTopic={ntfyTopic} onClose={() => setShowQr(false)} />
       )}
-    </div>
+    </main>
   )
 }

@@ -1042,3 +1042,207 @@ input[type='range'] {
     grid-template-columns: 1fr;
   }
 }
+
+/* IS 5568 / WCAG 2.1 AA Accessibility & Israeli Legal Compliance */
+.skip-link {
+  position: fixed;
+  top: -100px;
+  inset-inline-start: 16px;
+  z-index: 9999;
+  padding: 10px 16px;
+  background: #3b82f6;
+  color: #ffffff;
+  font-weight: 700;
+  border-radius: 8px;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: 12px;
+  outline: 3px solid #facc15;
+  outline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid #60a5fa !important;
+  outline-offset: 2px;
+}
+
+.dim-content {
+  opacity: 0.78;
+}
+.dim-hint {
+  color: #cbd5e1;
+}
+
+.snap-thumb-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.consent-gate-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.legal-footer {
+  padding: 16px 20px 80px;
+  text-align: center;
+  border-top: 1px solid var(--card-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.legal-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+.inline-link-btn {
+  background: none;
+  border: 0;
+  color: #93c5fd;
+  text-decoration: underline;
+  font-size: 12.5px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.a11y-fab {
+  position: fixed;
+  bottom: 16px;
+  inset-inline-start: 16px;
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(96, 165, 250, 0.5);
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.consent-banner {
+  position: fixed;
+  bottom: 16px;
+  inset-inline-end: 16px;
+  z-index: 96;
+  max-width: min(460px, calc(100vw - 32px));
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.consent-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.a11y-font-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  margin: 10px 0;
+}
+.a11y-font-btns {
+  display: flex;
+  gap: 6px;
+}
+.a11y-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.a11y-tile {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--card-border);
+  background: rgba(15, 23, 42, 0.65);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: start;
+}
+.a11y-tile.active {
+  border-color: #60a5fa;
+  background: rgba(59, 130, 246, 0.22);
+}
+
+.legal-card {
+  max-width: 560px;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+.legal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.legal-body ul {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot,
+  .spin-slow,
+  .talking-banner {
+    animation: none !important;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-a11y-reduced-motion="true"] *,
+html[data-a11y-reduced-motion="true"] *::before,
+html[data-a11y-reduced-motion="true"] *::after {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}
+html[data-a11y-grayscale="true"] {
+  filter: grayscale(100%);
+}
+html[data-a11y-contrast="high"] body {
+  background: #000000 !important;
+  color: #ffffff !important;
+}
+html[data-a11y-links="true"] a,
+html[data-a11y-links="true"] button,
+html[data-a11y-links="true"] h1,
+html[data-a11y-links="true"] h2 {
+  text-decoration: underline !important;
+}
+html[data-a11y-readable="true"] body {
+  font-family: Arial, Tahoma, 'Segoe UI', sans-serif !important;
+}
+html[data-a11y-cursor="large"],
+html[data-a11y-cursor="large"] * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M4 3 L26 14 L15 17 L12 28 Z' fill='%23ffffff' stroke='%23000000' stroke-width='2'/%3E%3C/svg%3E") 4 3, auto !important;
+}

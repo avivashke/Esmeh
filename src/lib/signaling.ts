@@ -130,18 +130,20 @@ export class SignalingClient {
     if (hasDoBackend) {
       this.transport = 'cloudflare-do'
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-      this.connectDirectWs(`${proto}//${window.location.host}`)
+      await this.connectDirectWs(`${proto}//${window.location.host}`)
     } else {
       this.transport = 'mqtt-encrypted'
       await this.connectMqttFallback()
     }
   }
 
-  private connectDirectWs(base: string) {
+  private async connectDirectWs(base: string) {
     if (this.closed) return
     const wsBase = base.replace(/^http/, 'ws')
-    const roomKey = this.pin ? `${this.room}__${this.pin}` : this.room
-    const wsUrl = `${wsBase}/room/${encodeURIComponent(roomKey)}?role=${this.role}&peerId=${encodeURIComponent(this.peerId)}`
+    // Derive opaque room hash so neither room code nor PIN appears in WebSocket URLs or logs
+    const { topicHash } = await deriveRoomSecret(this.room, this.pin)
+    if (this.closed) return
+    const wsUrl = `${wsBase}/room/${encodeURIComponent(topicHash)}?role=${this.role}&peerId=${encodeURIComponent(this.peerId)}`
 
     const ws = new WebSocket(wsUrl)
     this.ws = ws
@@ -166,7 +168,7 @@ export class SignalingClient {
       this.stopWsPing()
       if (!this.closed) {
         this.emit({ type: 'disconnected' })
-        this.reconnectTimer = window.setTimeout(() => this.connectDirectWs(base), 2000)
+        this.reconnectTimer = window.setTimeout(() => void this.connectDirectWs(base), 2000)
       }
     }
 

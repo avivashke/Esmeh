@@ -17,7 +17,28 @@ const DEFAULT_STUN: IceServer[] = [
   { urls: 'stun:stun1.l.google.com:19302' }
 ]
 
-export const onRequestGet: PagesFunction<PagesEnv> = async ({ env }) => {
+const rateMap = new Map<string, { count: number; resetAt: number }>()
+
+export const onRequestGet: PagesFunction<PagesEnv> = async ({ request, env }) => {
+  const origin = request.headers.get('Origin')
+  if (origin && origin !== new URL(request.url).origin) {
+    return new Response(JSON.stringify({ error: 'Forbidden origin' }), {
+      status: 403,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+    })
+  }
+  const ip = request.headers.get('CF-Connecting-IP') || 'local'
+  const now = Date.now()
+  const entry = rateMap.get(ip)
+  if (!entry || entry.resetAt <= now) {
+    rateMap.set(ip, { count: 1, resetAt: now + 60_000 })
+  } else if (++entry.count > 15) {
+    return new Response(JSON.stringify({ error: 'Rate limit exceeded' }), {
+      status: 429,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+    })
+  }
+
   const iceServers: IceServer[] = [...DEFAULT_STUN]
   let hasTurn = false
 
@@ -31,7 +52,7 @@ export const onRequestGet: PagesFunction<PagesEnv> = async ({ env }) => {
             Authorization: `Bearer ${env.CF_TURN_API_TOKEN}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ ttl: 86400 })
+          body: JSON.stringify({ ttl: 3600 })
         }
       )
       if (res.ok) {
@@ -73,7 +94,8 @@ export const onRequestGet: PagesFunction<PagesEnv> = async ({ env }) => {
   return new Response(JSON.stringify({ iceServers, hasTurn }), {
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store'
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff'
     }
   })
 }

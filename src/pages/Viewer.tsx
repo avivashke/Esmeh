@@ -30,7 +30,13 @@ import {
   SignalingTransport,
   SignalMsg
 } from '../lib/signaling'
-import { loadSettings, saveSettings, SensitivityLevel } from '../lib/storage'
+import {
+  isValidSnapshotDataUri,
+  loadSettings,
+  readRoomParamsFromLocation,
+  saveSettings,
+  SensitivityLevel
+} from '../lib/storage'
 import { createSilentAudioTrack, fetchIceServers, PeerSession } from '../lib/webrtc'
 
 const SIGNALING_URL = import.meta.env.VITE_SIGNALING_URL || ''
@@ -39,10 +45,17 @@ export default function Viewer() {
   const [params] = useSearchParams()
   const nav = useNavigate()
   const saved = loadSettings()
+  const locParams = readRoomParamsFromLocation(params)
 
-  const room = (params.get('room') || saved.room || 'home').trim()
-  const pin = (params.get('pin') ?? saved.pin ?? '').trim()
-  const urlNtfy = params.get('ntfy') || saved.ntfyTopic || ''
+  const room = (locParams.room || saved.room).trim()
+  const pin = (locParams.pin ?? saved.pin ?? '').trim()
+  const urlNtfy = locParams.ntfy || saved.ntfyTopic || ''
+
+  useEffect(() => {
+    if (window.location.search || window.location.hash) {
+      window.history.replaceState(null, '', '/viewer')
+    }
+  }, [])
 
   const [status, setStatus] = useState('מתחבר לשרת…')
   const [transport, setTransport] = useState<SignalingTransport | null>(null)
@@ -432,38 +445,50 @@ export default function Viewer() {
     await requestNotificationPermission()
   }
 
+  useEffect(() => {
+    if (!expandedSnap) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpandedSnap(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [expandedSnap])
+
   return (
-    <div className="page viewer-page">
+    <main id="main-content" tabIndex={-1} className="page viewer-page">
       <header className="topbar">
         <div className="topbar-right">
-          <button className="icon-btn ghost" onClick={() => nav('/?setup=1')} title="מסך ראשי">
-            <HomeIcon size={18} />
+          <button type="button" className="icon-btn ghost" onClick={() => nav('/?setup=1')} aria-label="חזרה למסך ראשי" title="מסך ראשי">
+            <HomeIcon size={18} aria-hidden="true" />
           </button>
           <div>
-            <h2>צפייה בכלבה</h2>
+            <h1>צפייה בכלבה</h1>
             <span className="subline">חדר: {room}</span>
           </div>
         </div>
         <div className="topbar-left">
           {telemetry.batteryLevel !== undefined && (
             <span className={`pill ${telemetry.batteryLevel <= 20 && !telemetry.charging ? 'pill-warn' : ''}`}>
-              {telemetry.charging && <BatteryCharging size={14} />}
+              {telemetry.charging && <BatteryCharging size={14} aria-hidden="true" />}
               <span>{telemetry.batteryLevel}%</span>
             </span>
           )}
-          <span className={`pill ${streamReady ? 'pill-ok' : deviceOnline ? 'pill-warn' : ''}`}>
+          <span className={`pill ${streamReady ? 'pill-ok' : deviceOnline ? 'pill-warn' : ''}`} role="status" aria-live="polite">
             <span className={`dot ${streamReady ? 'ok' : ''}`} />
             <span>{streamReady ? 'לייב' : deviceOnline ? 'מתחבר' : 'ממתין'}</span>
           </span>
-          <button className="icon-btn" onClick={() => setShowQr(true)} title="שתף חיבור">
-            <QrCode size={18} />
+          <button type="button" className="icon-btn" onClick={() => setShowQr(true)} aria-label="שתף חיבור ב-QR" title="שתף חיבור">
+            <QrCode size={18} aria-hidden="true" />
           </button>
           <button
+            type="button"
             className={`icon-btn ${showSettings ? 'active' : ''}`}
             onClick={() => setShowSettings((s) => !s)}
+            aria-label="פתח הגדרות צפייה"
+            aria-expanded={showSettings}
             title="הגדרות"
           >
-            <Settings size={18} />
+            <Settings size={18} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -513,8 +538,16 @@ export default function Viewer() {
           </div>
 
           {typeof telemetry.audioLevel === 'number' && streamReady && (
-            <div className="audio-meter-wrap" title="רמת רעש בבית">
-              <Volume2 size={13} />
+            <div
+              className="audio-meter-wrap"
+              title="רמת רעש בבית"
+              role="meter"
+              aria-label="רמת רעש בבית"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(Math.min(100, telemetry.audioLevel))}
+            >
+              <Volume2 size={13} aria-hidden="true" />
               <div className="audio-meter-track">
                 <div
                   className={`audio-meter-fill ${telemetry.audioLevel > 60 ? 'high' : ''}`}
@@ -529,6 +562,7 @@ export default function Viewer() {
         <div className="talk-panel">
           <button
             type="button"
+            aria-pressed={talking && !handsFree}
             className={`talk-main-btn ${talking && !handsFree ? 'talking' : ''}`}
             disabled={!streamReady || handsFree}
             onPointerDown={(e) => {
@@ -543,36 +577,49 @@ export default function Viewer() {
             onPointerCancel={() => {
               if (!handsFree) stopTalk()
             }}
+            onKeyDown={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !handsFree) {
+                e.preventDefault()
+                void startTalk()
+              }
+            }}
+            onKeyUp={(e) => {
+              if ((e.key === ' ' || e.key === 'Enter') && !handsFree) {
+                e.preventDefault()
+                stopTalk()
+              }
+            }}
           >
-            {talking && !handsFree ? <Mic size={26} /> : <Mic size={24} />}
+            {talking && !handsFree ? <Mic size={26} aria-hidden="true" /> : <Mic size={24} aria-hidden="true" />}
             <div>
               <strong>{talking && !handsFree ? 'משדר לכלבה בלייב…' : 'החזק ודבר לכלבה'}</strong>
-              <span>{talking && !handsFree ? 'שחרר לסיום דיבור' : 'לחץ ממושך לשידור לרמקול הטאבלט'}</span>
+              <span>{talking && !handsFree ? 'שחרר לסיום דיבור' : 'לחץ ממושך או החזק Space/Enter לשידור'}</span>
             </div>
           </button>
 
           <button
             type="button"
+            aria-pressed={handsFree}
             className={`talk-toggle-btn ${handsFree ? 'talking' : ''}`}
             disabled={!streamReady}
             onClick={() => void toggleHandsFree()}
             title="דיבור רציף בלי להחזיק"
           >
-            {handsFree ? <MicOff size={20} /> : <Mic size={20} />}
+            {handsFree ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
             <span>{handsFree ? 'עצור דיבור' : 'דיבור רציף'}</span>
           </button>
         </div>
 
         {talkError && (
-          <div className="error-box">
-            <AlertTriangle size={16} />
+          <div role="alert" className="error-box">
+            <AlertTriangle size={16} aria-hidden="true" />
             <span>{talkError}</span>
           </div>
         )}
 
         {/* Quick Remote Controls */}
         <div className="control-strip">
-          <button className={`ctrl-btn ${muted ? 'warn-outline' : ''}`} onClick={toggleMute} disabled={!streamReady}>
+          <button type="button" aria-pressed={muted} className={`ctrl-btn ${muted ? 'warn-outline' : ''}`} onClick={toggleMute} disabled={!streamReady}>
             {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             <span>{muted ? 'מושתק' : 'שמע פעיל'}</span>
           </button>
@@ -619,6 +666,8 @@ export default function Viewer() {
                 ).map(([val, label]) => (
                   <button
                     key={val}
+                    type="button"
+                    aria-pressed={(telemetry.sensitivity || 'medium') === val}
                     className={(telemetry.sensitivity || 'medium') === val ? 'active' : ''}
                     onClick={() => sendCommand({ action: 'set-sensitivity', sensitivity: val as SensitivityLevel })}
                     disabled={!deviceOnline}
@@ -669,23 +718,29 @@ export default function Viewer() {
             <details className="advanced-details">
               <summary>מתקדם: שרת TURN מותאם (במקרה של רשת סלולרית חסומה)</summary>
               <div className="field" style={{ marginTop: 10 }}>
+                <label htmlFor="turn-url-input">כתובת שרת TURN</label>
                 <input
+                  id="turn-url-input"
                   placeholder="turn:your-turn-server:3478"
                   value={turnUrl}
                   onChange={(e) => setTurnUrl(e.target.value)}
                 />
+                <label htmlFor="turn-user-input">שם משתמש TURN</label>
                 <input
+                  id="turn-user-input"
                   placeholder="Username"
                   value={turnUser}
                   onChange={(e) => setTurnUser(e.target.value)}
                 />
+                <label htmlFor="turn-pass-input">סיסמת TURN</label>
                 <input
+                  id="turn-pass-input"
                   placeholder="Credential / Password"
                   type="password"
                   value={turnPass}
                   onChange={(e) => setTurnPass(e.target.value)}
                 />
-                <button className="btn btn-secondary" onClick={saveCustomTurn}>
+                <button type="button" className="btn btn-secondary" onClick={saveCustomTurn}>
                   שמור והתחבר מחדש
                 </button>
               </div>
@@ -723,13 +778,19 @@ export default function Viewer() {
                       {a.level ? ` • עוצמה ${a.level}%` : ''}
                     </span>
                   </div>
-                  {a.snapshot && (
-                    <img
-                      src={a.snapshot}
-                      alt="תמונה מרגע ההתראה"
-                      className="alert-thumb clickable"
+                  {isValidSnapshotDataUri(a.snapshot) && (
+                    <button
+                      type="button"
+                      className="snap-thumb-btn"
+                      aria-label="הגדל תמונה מרגע ההתראה"
                       onClick={() => setExpandedSnap(a.snapshot || null)}
-                    />
+                    >
+                      <img
+                        src={a.snapshot}
+                        alt="תמונה מרגע ההתראה"
+                        className="alert-thumb clickable"
+                      />
+                    </button>
                   )}
                 </li>
               ))}
@@ -737,21 +798,27 @@ export default function Viewer() {
           )}
         </section>
 
-        <p className="status-footer">{status}</p>
+        <p className="status-footer" role="status" aria-live="polite">{status}</p>
       </div>
 
       {showQr && <QrModal room={room} pin={pin} ntfyTopic={urlNtfy} onClose={() => setShowQr(false)} />}
 
-      {expandedSnap && (
-        <div className="modal-backdrop" onClick={() => setExpandedSnap(null)}>
+      {expandedSnap && isValidSnapshotDataUri(expandedSnap) && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="תמונת התראה מוגדלת"
+          onClick={() => setExpandedSnap(null)}
+        >
           <div className="snap-modal" onClick={(e) => e.stopPropagation()}>
-            <img src={expandedSnap} alt="תמונה מוגדלת" />
-            <button className="btn btn-secondary full" onClick={() => setExpandedSnap(null)}>
+            <img src={expandedSnap} alt="תמונה מוגדלת מרגע ההתראה" />
+            <button type="button" className="btn btn-secondary full" onClick={() => setExpandedSnap(null)}>
               סגור
             </button>
           </div>
         </div>
       )}
-    </div>
+    </main>
   )
 }

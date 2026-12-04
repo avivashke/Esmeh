@@ -34,17 +34,107 @@ type PeerAttachment = {
   joinedAt: number
 }
 
+const SECURITY_HEADERS: Record<string, string> = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(self), microphone=(self), display-capture=(), geolocation=(), payment=(), usb=()',
+  'Cross-Origin-Opener-Policy': 'same-origin'
+}
+
+const PAGE_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  "connect-src 'self' https://ntfy.sh wss: https:",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  'upgrade-insecure-requests'
+].join('; ')
+
+const ALERT_TTL_MS = 24 * 60 * 60 * 1000
+const MAX_ROOM_PEERS = 8
+const MAX_WS_MSG_BYTES = 64 * 1024
+const JPEG_DATA_URI_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/
+const VALID_NTFY_TOPIC_RE = /^esmeh-[a-zA-Z0-9_-]{8,64}$/
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>()
+function checkRateLimit(request: Request, bucket: string, maxReq = 30, windowMs = 60_000): boolean {
+  const ip = request.headers.get('CF-Connecting-IP') || 'local'
+  const key = `${bucket}:${ip}`
+  const now = Date.now()
+  if (rateBuckets.size > 500) {
+    for (const [k, v] of rateBuckets.entries()) {
+      if (v.resetAt <= now) rateBuckets.delete(k)
+    }
+  }
+  const entry = rateBuckets.get(key)
+  if (!entry || entry.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs })
+    return true
+  }
+  entry.count += 1
+  return entry.count <= maxReq
+}
+
+function isSameOriginOrDirect(request: Request): boolean {
+  const origin = request.headers.get('Origin')
+  const reqOrigin = new URL(request.url).origin
+  if (origin && origin !== reqOrigin) {
+    // Allow local dev previews only from localhost/127.0.0.1
+    try {
+      const o = new URL(origin)
+      const r = new URL(reqOrigin)
+      const bothLocal = ['localhost', '127.0.0.1'].includes(o.hostname) && ['localhost', '127.0.0.1'].includes(r.hostname)
+      if (!bothLocal) return false
+    } catch {
+      return false
+    }
+  }
+  const secFetchSite = request.headers.get('Sec-Fetch-Site')
+  if (secFetchSite === 'cross-site') return false
+  return true
+}
+
+function withSecurityHeaders(res: Response): Response {
+  const headers = new Headers(res.headers)
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    if (!headers.has(k)) headers.set(k, v)
+  }
+  const ct = headers.get('Content-Type') || ''
+  if (ct.includes('text/html') && !headers.has('Content-Security-Policy')) {
+    headers.set('Content-Security-Policy', PAGE_CSP)
+  }
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
+}
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store'
+      'cache-control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+      ...SECURITY_HEADERS
     }
   })
 }
 
-async function handleIce(env: Env): Promise<Response> {
+async function handleIce(request: Request, env: Env): Promise<Response> {
+  if (!isSameOriginOrDirect(request)) {
+    return json({ error: 'Forbidden origin' }, 403)
+  }
+  if (!checkRateLimit(request, 'ice', 15, 60_000)) {
+    return json({ error: 'Rate limit exceeded' }, 429)
+  }
+
   const iceServers: RTCIceServer[] = [...DEFAULT_STUN]
   let hasTurn = false
 
@@ -58,7 +148,7 @@ async function handleIce(env: Env): Promise<Response> {
             Authorization: `Bearer ${env.CF_TURN_API_TOKEN}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ ttl: 86400 })
+          body: JSON.stringify({ ttl: 3600 })
         }
       )
       if (res.ok) {
@@ -69,7 +159,6 @@ async function handleIce(env: Env): Promise<Response> {
             ? [body.iceServers]
             : []
         if (list.length > 0) {
-          // Filter out UDP port 53 which is frequently blocked by ISPs
           const cleaned = list.map((s) => ({
             ...s,
             urls: Array.isArray(s.urls) ? s.urls.filter((u) => !u.includes(':53')) : s.urls
@@ -103,6 +192,10 @@ async function handleIce(env: Env): Promise<Response> {
 
 async function handleNotify(request: Request): Promise<Response> {
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
+  if (!isSameOriginOrDirect(request)) return json({ error: 'Forbidden origin' }, 403)
+  if (!checkRateLimit(request, 'notify', 12, 60_000)) {
+    return json({ error: 'Rate limit exceeded' }, 429)
+  }
   try {
     const body = (await request.json()) as {
       ntfyTopic?: string
@@ -111,21 +204,23 @@ async function handleNotify(request: Request): Promise<Response> {
       priority?: string
       tags?: string
     }
-    const topic = (body.ntfyTopic || '').trim().replace(/[^a-zA-Z0-9_-]/g, '')
-    if (!topic) return json({ error: 'Invalid ntfy topic' }, 400)
+    const topic = (body.ntfyTopic || '').trim()
+    if (!VALID_NTFY_TOPIC_RE.test(topic)) {
+      return json({ error: 'Invalid ntfy topic (must start with esmeh- and be at least 14 chars)' }, 400)
+    }
 
     const res = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
       method: 'POST',
       headers: {
         Title: (body.title || 'Esmeh Alert').slice(0, 120),
-        Priority: body.priority || 'high',
-        Tags: body.tags || 'dog,warning'
+        Priority: ['min', 'low', 'default', 'high', 'urgent'].includes(body.priority || '') ? (body.priority as string) : 'high',
+        Tags: String(body.tags || 'dog,warning').slice(0, 64)
       },
       body: (body.message || 'זוהתה פעילות אצל הכלבה').slice(0, 500)
     })
     return json({ ok: res.ok, status: res.status })
-  } catch (err) {
-    return json({ ok: false, error: String(err) }, 500)
+  } catch {
+    return json({ ok: false, error: 'Notification relay failed' }, 500)
   }
 }
 
@@ -142,7 +237,7 @@ export default {
     }
 
     if (url.pathname === '/api/ice') {
-      return handleIce(env)
+      return handleIce(request, env)
     }
 
     if (url.pathname === '/api/notify') {
@@ -151,22 +246,29 @@ export default {
 
     const roomMatch = url.pathname.match(/^\/room\/([^/]+)$/)
     if (roomMatch) {
+      if (!isSameOriginOrDirect(request)) {
+        return json({ error: 'Cross-site WebSocket forbidden' }, 403)
+      }
       const room = decodeURIComponent(roomMatch[1])
+      if (room.length < 6 || room.length > 128) {
+        return json({ error: 'Invalid room identifier' }, 400)
+      }
       const id = env.ROOMS.idFromName(room)
       const stub = env.ROOMS.get(id)
       return stub.fetch(request)
     }
 
-    return env.ASSETS.fetch(request)
+    const assetRes = await env.ASSETS.fetch(request)
+    return withSecurityHeaders(assetRes)
   }
 }
 
 export class RoomDO {
   private state: DurableObjectState
+  private msgWindow = new Map<string, { count: number; resetAt: number }>()
 
   constructor(state: DurableObjectState) {
     this.state = state
-    // Zero-cost hibernation-compatible ping/pong
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
 
@@ -186,18 +288,37 @@ export class RoomDO {
     return result
   }
 
+  private async getFreshAlerts(): Promise<StoredAlert[]> {
+    const now = Date.now()
+    const history = (await this.state.storage.get<StoredAlert[]>('alerts')) || []
+    const fresh = history.filter((a) => now - (a.timestamp || 0) <= ALERT_TTL_MS)
+    if (fresh.length !== history.length) {
+      await this.state.storage.put('alerts', fresh)
+    }
+    return fresh
+  }
+
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected websocket', { status: 400 })
     }
 
+    const peers = this.getPeers()
+    if (peers.length >= MAX_ROOM_PEERS) {
+      return new Response('Room peer limit reached', { status: 429 })
+    }
+
     const url = new URL(request.url)
-    const peerId = url.searchParams.get('peerId') || crypto.randomUUID()
+    const rawPeerId = (url.searchParams.get('peerId') || '').trim()
+    const peerId = /^[a-zA-Z0-9_-]{8,64}$/.test(rawPeerId) ? rawPeerId : crypto.randomUUID()
     const role: 'device' | 'viewer' = url.searchParams.get('role') === 'device' ? 'device' : 'viewer'
 
-    // Close any stale socket with the same peerId before accepting new one
-    for (const { ws, meta } of this.getPeers()) {
+    // Reject duplicate active peerId replacement if already connected recently (<10s) to block takeover
+    for (const { ws, meta } of peers) {
       if (meta.peerId === peerId) {
+        if (Date.now() - meta.joinedAt < 10_000) {
+          return new Response('Peer ID conflict', { status: 409 })
+        }
         try {
           ws.close(1000, 'replaced')
         } catch {
@@ -211,10 +332,8 @@ export class RoomDO {
     this.state.acceptWebSocket(server)
     server.serializeAttachment({ peerId, role, joinedAt: Date.now() } satisfies PeerAttachment)
 
-    // Notify existing peers about newcomer
     this.broadcast({ type: 'peer-joined', peerId, role }, peerId)
 
-    // Notify newcomer about all currently connected peers (survives hibernation!)
     for (const { meta } of this.getPeers()) {
       if (meta.peerId !== peerId) {
         try {
@@ -225,9 +344,8 @@ export class RoomDO {
       }
     }
 
-    // Send persisted recent alert history to newly connected peer
     try {
-      const history = (await this.state.storage.get<StoredAlert[]>('alerts')) || []
+      const history = await this.getFreshAlerts()
       if (history.length > 0) {
         server.send(JSON.stringify({ type: 'alert-history', alerts: history }))
       }
@@ -240,6 +358,7 @@ export class RoomDO {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== 'string') return
+    if (message.length > MAX_WS_MSG_BYTES) return
     if (message === 'ping') {
       try {
         ws.send('pong')
@@ -249,6 +368,18 @@ export class RoomDO {
       return
     }
 
+    const attachment = ws.deserializeAttachment() as PeerAttachment | null
+    if (!attachment?.peerId) return
+
+    const now = Date.now()
+    const win = this.msgWindow.get(attachment.peerId)
+    if (!win || win.resetAt <= now) {
+      this.msgWindow.set(attachment.peerId, { count: 1, resetAt: now + 60_000 })
+    } else {
+      win.count += 1
+      if (win.count > 240) return
+    }
+
     let msg: Record<string, unknown>
     try {
       msg = JSON.parse(message) as Record<string, unknown>
@@ -256,24 +387,33 @@ export class RoomDO {
       return
     }
 
-    const attachment = ws.deserializeAttachment() as PeerAttachment | null
-    const from = attachment?.peerId || (typeof msg.from === 'string' ? msg.from : '')
+    const from = attachment.peerId
     msg.from = from
-    if (attachment?.role) msg.role = attachment.role
+    msg.role = attachment.role
 
-    // Persist distress alerts in DO storage (capped at 50, strip huge snapshots > 45KB)
+    // Enforce role authorization on sensitive events
+    if ((msg.type === 'alert' || msg.type === 'telemetry') && attachment.role !== 'device') return
+    if (msg.type === 'cmd' && attachment.role !== 'viewer') return
+
+    // Persist distress alerts in DO storage (capped at 50, 24h TTL, strict JPEG data-URI check)
     if (msg.type === 'alert') {
+      const validSnap =
+        typeof msg.snapshot === 'string' &&
+        msg.snapshot.length < 48_000 &&
+        JPEG_DATA_URI_RE.test(msg.snapshot)
+          ? msg.snapshot
+          : undefined
+      msg.snapshot = validSnap
       try {
-        const snapshot = typeof msg.snapshot === 'string' && msg.snapshot.length < 48000 ? msg.snapshot : undefined
         const entry: StoredAlert = {
           id: typeof msg.id === 'number' ? msg.id : Date.now(),
-          kind: String(msg.kind || 'loud'),
-          message: String(msg.message || ''),
+          kind: String(msg.kind || 'loud').slice(0, 24),
+          message: String(msg.message || '').slice(0, 200),
           level: typeof msg.level === 'number' ? msg.level : undefined,
           timestamp: typeof msg.timestamp === 'number' ? msg.timestamp : Date.now(),
-          snapshot
+          snapshot: validSnap
         }
-        const existing = (await this.state.storage.get<StoredAlert[]>('alerts')) || []
+        const existing = await this.getFreshAlerts()
         const updated = [entry, ...existing].slice(0, 50)
         await this.state.storage.put('alerts', updated)
       } catch {
@@ -314,20 +454,17 @@ export class RoomDO {
   async webSocketClose(ws: WebSocket) {
     const attachment = ws.deserializeAttachment() as PeerAttachment | null
     if (attachment?.peerId) {
+      this.msgWindow.delete(attachment.peerId)
       this.broadcast({ type: 'peer-left', peerId: attachment.peerId, role: attachment.role }, attachment.peerId)
     }
   }
 
-  async webSocketError(ws: WebSocket) {
-    await this.webSocketClose(ws)
-  }
-
-  private broadcast(msg: unknown, exceptPeerId?: string) {
-    const data = JSON.stringify(msg)
+  private broadcast(payload: unknown, exceptPeerId?: string) {
+    const encoded = JSON.stringify(payload)
     for (const { ws, meta } of this.getPeers()) {
-      if (meta.peerId === exceptPeerId) continue
+      if (exceptPeerId && meta.peerId === exceptPeerId) continue
       try {
-        ws.send(data)
+        ws.send(encoded)
       } catch {
         try {
           ws.close(1011, 'broadcast failed')

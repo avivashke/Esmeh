@@ -20,22 +20,61 @@ export interface EsmehSettings {
   facingMode: 'environment' | 'user'
   speakerBoost: number
   customTurn?: CustomTurnConfig
+  lawfulMonitoringConsent?: boolean
 }
 
 const STORAGE_KEY = 'esmeh-settings-v2'
+const CONSENT_KEY = 'esmeh-privacy-consent-v1'
+
+function randomChars(alphabet: string, len: number): string {
+  const bytes = new Uint8Array(len)
+  crypto.getRandomValues(bytes)
+  let out = ''
+  for (let i = 0; i < len; i++) {
+    out += alphabet[bytes[i] % alphabet.length]
+  }
+  return out
+}
 
 export function generateRoomCode(): string {
-  const digits = Math.floor(1000 + Math.random() * 9000)
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
-  const a = letters[Math.floor(Math.random() * letters.length)]
-  const b = letters[Math.floor(Math.random() * letters.length)]
-  return `ESMEH-${a}${b}${digits}`
+  // >= 48 bits cryptographic entropy using unambiguous uppercase alphanumeric characters
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  return `ESMEH-${randomChars(alphabet, 5)}-${randomChars(alphabet, 5)}`
 }
 
 export function generateNtfyTopic(room: string): string {
-  const clean = room.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10) || 'dog'
-  const rand = Math.random().toString(36).slice(2, 8)
-  return `esmeh-${clean}-${rand}`
+  const clean = room.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'dog'
+  const hex = randomChars('0123456789abcdef', 12)
+  return `esmeh-${clean}-${hex}`
+}
+
+export function isValidSnapshotDataUri(uri: unknown): uri is string {
+  return typeof uri === 'string' && uri.length < 60_000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(uri)
+}
+
+export function readRoomParamsFromLocation(searchParams: URLSearchParams): {
+  room: string | null
+  pin: string | null
+  ntfy: string | null
+} {
+  const hashRaw = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : ''
+  const hashParams = new URLSearchParams(hashRaw)
+  return {
+    room: hashParams.get('room') || searchParams.get('room'),
+    pin: hashParams.get('pin') ?? searchParams.get('pin'),
+    ntfy: hashParams.get('ntfy') || searchParams.get('ntfy')
+  }
+}
+
+export function clearAllEsmehLocalData(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+    localStorage.removeItem('esmeh-room')
+    localStorage.removeItem(CONSENT_KEY)
+    sessionStorage.clear()
+  } catch {
+    // ignore
+  }
 }
 
 export function loadSettings(): EsmehSettings {
@@ -50,7 +89,8 @@ export function loadSettings(): EsmehSettings {
     sensitivity: 'medium',
     quality: 'hd',
     facingMode: 'environment',
-    speakerBoost: 1.5
+    speakerBoost: 1.5,
+    lawfulMonitoringConsent: false
   }
 
   if (typeof localStorage === 'undefined') return defaults
@@ -94,5 +134,6 @@ export function buildViewerPairingUrl(opts: { room: string; pin?: string; ntfyTo
   params.set('room', opts.room)
   if (opts.pin) params.set('pin', opts.pin)
   if (opts.ntfyTopic) params.set('ntfy', opts.ntfyTopic)
-  return `${base}/viewer?${params.toString()}`
+  // Pass pairing secrets via URL fragment so PIN/room are never sent in HTTP requests or Referer logs
+  return `${base}/viewer#${params.toString()}`
 }

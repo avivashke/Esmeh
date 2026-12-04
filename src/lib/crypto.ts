@@ -46,8 +46,25 @@ export async function deriveRoomSecret(room: string, pin = ''): Promise<{ topicH
     return { topicHash, key: null }
   }
 
-  const keyMaterial = await crypto.subtle.digest('SHA-256', encoder.encode(`aeskey:${normalized}`))
-  const key = await crypto.subtle.importKey('raw', keyMaterial, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+  // PBKDF2-HMAC-SHA256 (100k iterations) strengthens short PIN + room secrets against offline guessing
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(normalized),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  )
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: encoder.encode('esmeh-pbkdf2-v2-salt'),
+      iterations: 100_000,
+      hash: 'SHA-256'
+    },
+    baseKey,
+    256
+  )
+  const key = await crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
   return { topicHash, key }
 }
 

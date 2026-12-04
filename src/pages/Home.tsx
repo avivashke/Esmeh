@@ -17,17 +17,24 @@ export default function Home() {
   const [autoEnter, setAutoEnter] = useState(initial.autoEnter)
   const [showQr, setShowQr] = useState(false)
   const [showPin, setShowPin] = useState(Boolean(initial.pin))
+  const [lawfulConsent, setLawfulConsent] = useState(Boolean(initial.lawfulMonitoringConsent))
+  const [consentError, setConsentError] = useState('')
 
   useEffect(() => {
-    if (!forceSetup && initial.configured && initial.autoEnter && initial.room) {
+    if (!forceSetup && initial.configured && initial.autoEnter && initial.room && initial.lawfulMonitoringConsent) {
       const qs = new URLSearchParams({ room: initial.room })
       if (initial.pin) qs.set('pin', initial.pin)
-      nav(`/${initial.role}?${qs.toString()}`, { replace: true })
+      nav(`/${initial.role}#${qs.toString()}`, { replace: true })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forceSetup])
 
   const enter = (targetRole: AppRole = role, targetRoom: string = room, targetPin: string = pin) => {
+    if (!lawfulConsent) {
+      setConsentError('יש לאשר את הצהרת הניטור החוקי (חוק האזנת סתר וחוק הגנת הפרטיות) לפני ההפעלה.')
+      return
+    }
+    setConsentError('')
     const cleanRoom = targetRoom.trim() || generateRoomCode()
     const cleanPin = targetPin.trim()
     saveSettings({
@@ -35,15 +42,16 @@ export default function Home() {
       pin: cleanPin,
       role: targetRole,
       autoEnter,
-      configured: true
+      configured: true,
+      lawfulMonitoringConsent: true
     })
     const qs = new URLSearchParams({ room: cleanRoom })
     if (cleanPin) qs.set('pin', cleanPin)
-    nav(`/${targetRole}?${qs.toString()}`)
+    nav(`/${targetRole}#${qs.toString()}`)
   }
 
   return (
-    <div className="page home-page">
+    <main id="main-content" tabIndex={-1} className="page home-page">
       <div className="home-container">
         <div className="brand-header">
           <img src="/pwa-192x192.png" alt="Esmeh" className="brand-logo" />
@@ -74,23 +82,25 @@ export default function Home() {
         )}
 
         <div className="card">
-          <div className="section-label">1. בחר תפקיד למכשיר הזה</div>
+          <h2 className="section-label">1. בחר תפקיד למכשיר הזה</h2>
           <div className="role-grid">
             <button
               type="button"
+              aria-pressed={role === 'device'}
               className={`role-card ${role === 'device' ? 'active' : ''}`}
               onClick={() => setRole('device')}
             >
-              <Tablet size={26} />
+              <Tablet size={26} aria-hidden="true" />
               <strong>טאבלט בבית</strong>
               <span>מצלמה, מיקרופון, רמקול והתראות מצוקה</span>
             </button>
             <button
               type="button"
+              aria-pressed={role === 'viewer'}
               className={`role-card ${role === 'viewer' ? 'active' : ''}`}
               onClick={() => setRole('viewer')}
             >
-              <Smartphone size={26} />
+              <Smartphone size={26} aria-hidden="true" />
               <strong>טלפון שלי</strong>
               <span>אייפון / סמסונג — צפייה, שמע ודיבור בלייב</span>
             </button>
@@ -103,17 +113,18 @@ export default function Home() {
                 id="room-input"
                 value={room}
                 onChange={(e) => setRoom(e.target.value)}
-                placeholder="ESMEH-1234"
+                placeholder="ESMEH-XXXXX-XXXXX"
                 autoComplete="off"
                 spellCheck={false}
               />
               <button
                 type="button"
                 className="icon-btn"
+                aria-label="צור קוד חדר אקראי חדש"
                 title="צור קוד חדר אקראי חדש"
                 onClick={() => setRoom(generateRoomCode())}
               >
-                <RefreshCw size={17} />
+                <RefreshCw size={17} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -147,20 +158,40 @@ export default function Home() {
             <span>התחבר אוטומטית בכל פתיחה של האפליקציה</span>
           </label>
 
+          <label className="checkbox-row consent-gate-box">
+            <input
+              type="checkbox"
+              checked={lawfulConsent}
+              onChange={(e) => {
+                setLawfulConsent(e.target.checked)
+                if (e.target.checked) setConsentError('')
+              }}
+            />
+            <span>
+              <strong>הצהרת שימוש חוקי (חוק האזנת סתר וחוק הגנת הפרטיות):</strong> אני מצהיר/ה שהניטור מתבצע בביתי הפרטי לניטור חיית המחמד בלבד, ובידיעת כל בני הבית.
+            </span>
+          </label>
+
+          {consentError && (
+            <div role="alert" className="error-box">
+              <span>{consentError}</span>
+            </div>
+          )}
+
           <button type="button" className="btn btn-accent btn-lg full" onClick={() => enter()}>
             <span>{role === 'device' ? 'המשך להפעלת מצלמת הטאבלט' : 'התחבר לצפייה בכלבה'}</span>
-            <ArrowLeft size={18} />
+            <ArrowLeft size={18} aria-hidden="true" />
           </button>
 
           <button type="button" className="btn btn-secondary full" onClick={() => setShowQr(true)}>
-            <QrCode size={17} />
+            <QrCode size={17} aria-hidden="true" />
             <span>הצג קוד QR / שלח קישור לטלפון</span>
           </button>
         </div>
 
         <div className="tips-card">
           <div className="tips-title">
-            <ShieldCheck size={16} />
+            <ShieldCheck size={16} aria-hidden="true" />
             <span>חיבור מהיר ב-2 צעדים</span>
           </div>
           <ol>
@@ -182,6 +213,6 @@ export default function Home() {
           onClose={() => setShowQr(false)}
         />
       )}
-    </div>
+    </main>
   )
 }
